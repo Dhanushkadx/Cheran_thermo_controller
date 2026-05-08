@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PID Thermo Controller</title>
+
+<style>
+:root {
+    --bg: #0f1115;
+    --card: #151923;
+    --text: #e9eef7;
+    --muted: #a9b4c7;
+    --border: #24304a;
+    --good: #1fda8a;
+    --bad: #ff4d4d;
+    --warn: #ffbf3d;
+    --shadow: 0 10px 22px rgba(0,0,0,.35);
+    --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+body {
+    font-family: system-ui, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+}
+
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(15,17,21,.85);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(36,48,74,.6);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.topbar h1 { margin: 0; font-size: 16px; font-weight: 800; }
+.topbar small { display: block; color: var(--muted); font-size: 11px; }
+
+.status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border: 1px solid rgba(36,48,74,.85);
+    border-radius: 999px;
+    background: rgba(21,25,35,.65);
+    font-size: 13px;
+    color: var(--muted);
+}
+.ws-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--warn);
+    box-shadow: 0 0 0 4px rgba(255,191,61,.12);
+}
+.ws-dot.ok  { background: var(--good); box-shadow: 0 0 0 4px rgba(31,218,138,.12); }
+.ws-dot.bad { background: var(--bad);  box-shadow: 0 0 0 4px rgba(255,77,77,.12); }
+
+.container { padding: 16px; max-width: 520px; margin: 0 auto; }
+
+.card {
+    background: linear-gradient(180deg, rgba(21,25,35,.85), rgba(21,25,35,.70));
+    border: 1px solid rgba(36,48,74,.9);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    margin: 12px 0;
+    padding: 16px;
+    text-align: center;
+}
+
+.value { font-size: 40px; font-weight: bold; }
+.label { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+
+input, button, select {
+    padding: 10px;
+    margin: 5px;
+    border-radius: 8px;
+    border: 1px solid rgba(36,48,74,.9);
+    background: rgba(10,12,18,.55);
+    color: var(--text);
+    outline: none;
+}
+button {
+    background: linear-gradient(135deg, rgba(255,107,61,.18), rgba(255,138,0,.12));
+    border-color: rgba(255,107,61,.6);
+    cursor: pointer;
+    font-weight: 700;
+}
+button:active { opacity: .75; }
+
+.tabs {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0;
+}
+.tab-btn { flex: 1; }
+.tab-btn.active {
+    background: linear-gradient(135deg, rgba(255,107,61,.28), rgba(255,138,0,.18));
+}
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+.triple {
+    display: flex;
+    gap: 8px;
+    margin: 8px 0;
+    flex-wrap: wrap;
+}
+.triple > div {
+    flex: 1;
+    min-width: 90px;
+}
+.triple input {
+    width: 100%;
+    margin: 0;
+}
+
+#sensorAlert {
+    display: none;
+    background: rgba(255,77,77,.15);
+    border: 1px solid rgba(255,77,77,.5);
+    color: var(--bad);
+    padding: 10px;
+    font-weight: bold;
+    border-radius: 10px;
+    margin: 10px 0;
+}
+
+.ssr-dot {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #444;
+    margin-left: 8px;
+    vertical-align: middle;
+    transition: background 0.3s;
+}
+.ssr-dot.active {
+    background: var(--bad);
+    box-shadow: 0 0 8px var(--bad);
+}
+
+.btn-pid-on {
+    background: linear-gradient(135deg, rgba(31,218,138,.22), rgba(31,218,138,.10));
+    border-color: rgba(31,218,138,.55);
+}
+.btn-pid-off {
+    background: linear-gradient(135deg, rgba(255,77,77,.22), rgba(255,77,77,.10));
+    border-color: rgba(255,77,77,.55);
+}
+.btn-ssr-on {
+    background: linear-gradient(135deg, rgba(255,77,77,.38), rgba(200,0,0,.20));
+    border-color: rgba(255,77,77,.78);
+    color: #ffd0d0;
+}
+.btn-ssr-off {
+    background: linear-gradient(135deg, rgba(80,90,110,.30), rgba(60,70,90,.18));
+    border-color: rgba(100,120,150,.40);
+}
+
+.toast-wrap {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 320px;
+    width: calc(100% - 28px);
+    pointer-events: none;
+}
+.toast {
+    pointer-events: auto;
+    border-radius: 14px;
+    border: 1px solid rgba(36,48,74,.9);
+    background: rgba(21,25,35,.95);
+    box-shadow: var(--shadow);
+    padding: 10px 12px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+}
+.toast .ticon {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-top: 4px;
+    flex: 0 0 auto;
+    background: var(--warn);
+}
+.toast.ok .ticon { background: var(--good); }
+.toast.bad .ticon { background: var(--bad); }
+.toast .ttext { flex: 1 1 auto; }
+.toast .ttext b { display: block; font-size: 13px; margin-bottom: 2px; }
+.toast .ttext small { color: var(--muted); font-size: 12px; }
+.toast .tclose {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 2px 4px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="topbar">
+    <div>
+        <h1>PID Thermo Controller</h1>
+        <small>Cheran ESP32</small>
+    </div>
+    <div class="status-pill">
+        <div class="ws-dot" id="wsDot"></div>
+        <span id="wsText">Connecting...</span>
+    </div>
+</div>
+
+<div class="container">
+    <div id="sensorAlert">SENSOR ERROR - Thermocouple not connected. Heater OFF.</div>
+
+    <div class="card">
+        <div class="label">Temperature</div>
+        <div id="temp" class="value">--</div>
+    </div>
+
+    <div class="card">
+        <div class="label">Setpoint</div>
+        <div id="setpoint" class="value">--</div>
+        <input id="spInput" type="number" step="0.1">
+        <button onclick="setSetpoint()">Set</button>
+    </div>
+
+    <div class="card">
+        <div class="label">Output <span id="ssrDot" class="ssr-dot"></span></div>
+        <div id="output" class="value">--</div>
+        <input id="outInput" type="number" min="0" max="255">
+        <button onclick="setOutput()">Manual Set</button>
+    </div>
+
+    <div class="card">
+        <div class="label">Mode</div>
+        <select id="modeSelect" onchange="setMode()">
+            <option value="AUTO">AUTO</option>
+            <option value="MANUAL">MANUAL</option>
+        </select>
+    </div>
+
+    <div class="card">
+        <div class="label">PID Control</div>
+        <button id="pidToggleBtn" class="btn-pid-on" onclick="togglePid()">PID ENABLED</button>
+        <div id="manualSsrPanel" style="display:none; margin-top:12px; border-top:1px solid rgba(255,255,255,.08); padding-top:12px;">
+            <div class="label" style="font-size:11px;">Manual SSR Override</div>
+            <button id="manualSsrBtn" class="btn-ssr-off" onclick="toggleManualSsr()">SSR OFF</button>
+        </div>
+    </div>
+
+    <div class="tabs">
+        <button id="basicTabBtn" class="tab-btn active" onclick="showTab('basic')">Basic</button>
+        <button id="advancedTabBtn" class="tab-btn" onclick="showTab('advanced')">Advanced PID</button>
+    </div>
+
+    <div id="basicTab" class="tab-panel active">
+        <div class="card">
+            <div class="label">Calibration</div>
+            <div class="label" style="font-size:11px">Offset (C) = reference - sensor reading</div>
+            <div id="offsetVal" class="value" style="font-size:28px">--</div>
+            <input id="offsetInput" type="number" step="0.1" placeholder="e.g. -2.5">
+            <button onclick="setOffset()">Apply</button>
+
+            <div style="margin-top:12px; border-top:1px solid rgba(255,255,255,.08); padding-top:12px;">
+                <div class="label" style="font-size:11px">Overshoot Comp (C) - legacy trim if you still need it</div>
+                <div id="ovCompVal" class="value" style="font-size:28px">--</div>
+                <input id="ovCompInput" type="number" step="0.5" placeholder="e.g. 15">
+                <button onclick="setOvComp()">Apply</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="label">PID Tuning</div>
+            <div class="triple">
+                <div>
+                    <div class="label" style="font-size:10px">Kp</div>
+                    <input id="kp" type="number" step="0.1">
+                </div>
+                <div>
+                    <div class="label" style="font-size:10px">Ki</div>
+                    <input id="ki" type="number" step="0.1">
+                </div>
+                <div>
+                    <div class="label" style="font-size:10px">Kd</div>
+                    <input id="kd" type="number" step="0.1">
+                </div>
+            </div>
+            <button onclick="setPID()">Update PID</button>
+        </div>
+    </div>
+
+    <div id="advancedTab" class="tab-panel">
+        <div class="card">
+            <div class="label">AutoTune</div>
+            <div class="label" style="font-size:11px">Relay-tune settings and autotune controls.</div>
+            <div id="autotuneStatus" class="value" style="font-size:24px">IDLE</div>
+            <div class="triple">
+                <div>
+                    <div class="label" style="font-size:10px">Noise Band (C)</div>
+                    <input id="atNb" type="number" step="0.1" min="0.1">
+                </div>
+                <div>
+                    <div class="label" style="font-size:10px">Output Step</div>
+                    <input id="atStep" type="number" step="1" min="1" max="255">
+                </div>
+                <div>
+                    <div class="label" style="font-size:10px">Lookback (sec)</div>
+                    <input id="atLb" type="number" step="1" min="1">
+                </div>
+            </div>
+            <button onclick="saveAdvancedPid()">Save Advanced Settings</button>
+            <button onclick="startAutoTune()">Start AutoTune</button>
+            <button onclick="cancelAutoTune()">Cancel</button>
+        </div>
+
+        <div class="card">
+            <div class="label">SSR Mapping</div>
+            <div class="label" style="font-size:11px">Threshold blocks tiny PID outputs. Min and max ON duration clamp the mapped SSR pulse inside the 2 second window.</div>
+            <div class="triple">
+                <div>
+                    <div class="label" style="font-size:10px">Min ON (ms)</div>
+                    <input id="ssrMin" type="number" step="1" min="0">
+                </div>
+                <div>
+                    <div class="label" style="font-size:10px">Max ON (ms)</div>
+                    <input id="ssrMax" type="number" step="1" min="0">
+                </div>
+                <div>
+                    <div class="label" style="font-size:10px">ON Threshold</div>
+                    <input id="ssrTh" type="number" step="0.1" min="0" max="255">
+                </div>
+            </div>
+            <button onclick="saveAdvancedPid()">Save Advanced Settings</button>
+        </div>
+    </div>
+</div>
+
+<div class="toast-wrap" id="toasts"></div>
+
+<script>
+let ws;
+let wsRetryMs = 500;
+let pidEnabled   = true;
+let manualSsrOn  = false;
+
+function toast(title, message, type) {
+    const wrap = document.getElementById("toasts");
+    const t = document.createElement("div");
+    t.className = "toast " + (type || "");
+
+    const icon = document.createElement("div");
+    icon.className = "ticon";
+    const text = document.createElement("div");
+    text.className = "ttext";
+    text.innerHTML = `<b>${esc(title)}</b><small>${esc(message || "")}</small>`;
+    const close = document.createElement("button");
+    close.className = "tclose";
+    close.innerHTML = "&times;";
+    close.onclick = () => t.remove();
+
+    t.appendChild(icon);
+    t.appendChild(text);
+    t.appendChild(close);
+    wrap.appendChild(t);
+    setTimeout(() => { try { t.remove(); } catch (e) {} }, 4500);
+}
+
+function esc(s) {
+    return String(s).replace(/[&<>"']/g, m =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[m]));
+}
+
+function showTab(name) {
+    document.getElementById("basicTab").classList.toggle("active", name === "basic");
+    document.getElementById("advancedTab").classList.toggle("active", name === "advanced");
+    document.getElementById("basicTabBtn").classList.toggle("active", name === "basic");
+    document.getElementById("advancedTabBtn").classList.toggle("active", name === "advanced");
+}
+
+function setWsStatus(text, kind) {
+    document.getElementById("wsText").textContent = text;
+    const dot = document.getElementById("wsDot");
+    dot.className = "ws-dot" + (kind ? " " + kind : "");
+}
+
+function scheduleReconnect() {
+    toast("Disconnected", `Retrying in ${wsRetryMs}ms...`, "bad");
+    setTimeout(connectWS, wsRetryMs);
+    wsRetryMs = Math.min(wsRetryMs * 2, 4000);
+}
+
+function connectWS() {
+    setWsStatus("Connecting...", "");
+    ws = new WebSocket(`ws://${location.host}/ws`);
+
+    ws.onopen = () => {
+        wsRetryMs = 500;
+        setWsStatus("Connected", "ok");
+    };
+
+    ws.onclose = () => {
+        setWsStatus("Disconnected", "bad");
+        scheduleReconnect();
+    };
+
+    ws.onerror = () => {
+        setWsStatus("Error", "bad");
+    };
+
+    ws.onmessage = (msg) => {
+        let data;
+        try { data = JSON.parse(msg.data); } catch (e) { return; }
+
+        if (data.sensorFault != null) {
+            const fault = data.sensorFault === true;
+            document.getElementById("sensorAlert").style.display = fault ? "block" : "none";
+            document.getElementById("temp").innerText = fault ? "ERR" : (data.temp?.toFixed(1) ?? "--");
+        }
+        if (data.output != null) {
+            document.getElementById("output").innerText = Number(data.output).toFixed(1);
+        }
+        if (data.ssrActive != null) {
+            document.getElementById("ssrDot").classList.toggle("active", data.ssrActive);
+        }
+        if (data.pidEnabled != null) {
+            pidEnabled = data.pidEnabled;
+            updatePidUi();
+        }
+        if (data.manualSsrOn != null) {
+            manualSsrOn = data.manualSsrOn;
+            updateManualSsrUi();
+        }
+        if (data.autotune != null) document.getElementById("autotuneStatus").innerText = data.autotune;
+        if (data.mode != null && document.activeElement.id !== "modeSelect") {
+            document.getElementById("modeSelect").value = data.mode;
+        }
+
+        if (data.setpoint != null) document.getElementById("setpoint").innerText = Number(data.setpoint).toFixed(1);
+        if (data.kp != null) document.getElementById("kp").value = data.kp;
+        if (data.ki != null) document.getElementById("ki").value = data.ki;
+        if (data.kd != null) document.getElementById("kd").value = data.kd;
+        if (data.atNb != null) document.getElementById("atNb").value = data.atNb;
+        if (data.atStep != null) document.getElementById("atStep").value = data.atStep;
+        if (data.atLb != null) document.getElementById("atLb").value = data.atLb;
+        if (data.ssrMin != null) document.getElementById("ssrMin").value = data.ssrMin;
+        if (data.ssrMax != null) document.getElementById("ssrMax").value = data.ssrMax;
+        if (data.ssrTh != null) document.getElementById("ssrTh").value = data.ssrTh;
+        if (data.offset != null) document.getElementById("offsetVal").innerText = Number(data.offset).toFixed(2) + " C";
+        if (data.ovComp != null) document.getElementById("ovCompVal").innerText = Number(data.ovComp).toFixed(1) + " C";
+    };
+}
+
+function send(obj) {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+    else toast("Not connected", "WebSocket not ready.", "bad");
+}
+
+function updatePidUi() {
+    const btn   = document.getElementById("pidToggleBtn");
+    const panel = document.getElementById("manualSsrPanel");
+    btn.className   = pidEnabled ? "btn-pid-on" : "btn-pid-off";
+    btn.textContent = pidEnabled ? "PID ENABLED" : "PID DISABLED";
+    panel.style.display = pidEnabled ? "none" : "block";
+}
+
+function updateManualSsrUi() {
+    const btn = document.getElementById("manualSsrBtn");
+    btn.className   = manualSsrOn ? "btn-ssr-on" : "btn-ssr-off";
+    btn.textContent = manualSsrOn ? "SSR ON" : "SSR OFF";
+}
+
+function togglePid()       { send({ pidEnabled: !pidEnabled }); }
+function toggleManualSsr() { send({ manualSsr: !manualSsrOn }); }
+
+function setSetpoint() { send({ setpoint: parseFloat(document.getElementById("spInput").value) }); }
+function setOutput()   { send({ output: parseInt(document.getElementById("outInput").value) }); }
+function setMode()     { send({ mode: document.getElementById("modeSelect").value }); }
+function setOffset()   { send({ offset: parseFloat(document.getElementById("offsetInput").value) }); }
+function setOvComp()   { send({ ovComp: parseFloat(document.getElementById("ovCompInput").value) }); }
+function startAutoTune()  { send({ autotune: "START" }); }
+function cancelAutoTune() { send({ autotune: "CANCEL" }); }
+
+function saveAdvancedPid() {
+    send({
+        atNb: parseFloat(document.getElementById("atNb").value),
+        atStep: parseFloat(document.getElementById("atStep").value),
+        atLb: parseInt(document.getElementById("atLb").value),
+        ssrMin: parseInt(document.getElementById("ssrMin").value),
+        ssrMax: parseInt(document.getElementById("ssrMax").value),
+        ssrTh: parseFloat(document.getElementById("ssrTh").value)
+    });
+}
+
+function setPID() {
+    send({
+        kp: parseFloat(document.getElementById("kp").value),
+        ki: parseFloat(document.getElementById("ki").value),
+        kd: parseFloat(document.getElementById("kd").value)
+    });
+}
+
+connectWS();
+</script>
+
+</body>
+</html>
